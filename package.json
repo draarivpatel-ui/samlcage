@@ -1,0 +1,77 @@
+{
+  "name": "samlcage",
+  "version": "1.0.0",
+  "description": "Zero-dependency SAML 2.0 XSW, XXE, replay, identity-injection, and assertion-policy security firewall",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/draarivpatel-ui/samlcage.git"
+  },
+  "homepage": "https://github.com/draarivpatel-ui/samlcage#readme",
+  "bugs": {
+    "url": "https://github.com/draarivpatel-ui/samlcage/issues"
+  },
+  "type": "module",
+  "main": "./cjs/index.cjs",
+  "module": "./src/index.mjs",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "import": "./src/index.mjs",
+      "require": "./cjs/index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "samlcage": "bin/samlcage.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "cjs",
+    "types",
+    "examples",
+    "README.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build:cjs": "node scripts/build-cjs.mjs",
+    "check:cjs": "node scripts/build-cjs.mjs --check",
+    "check:types": "node scripts/check-types.mjs",
+    "smoke": "node scripts/cli-smoke.mjs",
+    "test": "node scripts/run-tests.mjs",
+    "prepack": "node scripts/build-cjs.mjs --check"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "security",
+    "saml",
+    "saml2",
+    "sso",
+    "xml-signature",
+    "xsw",
+    "xml-signature-wrapping",
+    "xxe",
+    "billion-laughs",
+    "replay-protection",
+    "authentication",
+    "identity",
+    "cwe-287",
+    "cwe-347",
+    "cwe-611",
+    "cwe-776",
+    "cwe-294",
+    "zero-dependency",
+    "nodejs"
+  ],
+  "author": "draarivpatel-ui",
+  "license": "MIT",
+  "sideEffects": false,
+  "dependencies": {},
+  "devDependencies": {}
+}
