@@ -109,7 +109,12 @@ async function readBoundedStream(stream, limit) {
     chunks.push(buffer);
   }
   if (tooLong) return { error: 'input exceeds the CLI byte limit of ' + limit };
-  return { text: removeOneTerminalNewline(Buffer.concat(chunks).toString('utf8')) };
+  try {
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+    return { text: removeOneTerminalNewline(decoded) };
+  } catch {
+    return { error: 'input is not valid UTF-8', invalidInput: true };
+  }
 }
 
 async function readSamlInput(values, positional) {
@@ -120,11 +125,11 @@ async function readSamlInput(values, positional) {
   if (positional.length > 1) return { error: 'expected at most one input file' };
   if (positional.length === 0 || positional[0] === '-') {
     const result = await readBoundedStream(process.stdin, STREAM_BYTE_LIMIT);
-    if (result.error) return { error: result.error };
+    if (result.error) return { error: result.error, invalidInput: result.invalidInput === true };
     return { input: result.text };
   }
   const result = await readBoundedStream(createReadStream(positional[0]), STREAM_BYTE_LIMIT);
-  if (result.error) return { error: result.error };
+  if (result.error) return { error: result.error, invalidInput: result.invalidInput === true };
   return { input: result.text };
 }
 
@@ -187,7 +192,7 @@ async function auditCommand(command, flags, values, positional) {
   const policyResult = policyFromFlags(flags, values);
   if (policyResult.error) return { status: 2, message: policyResult.error };
   const inputResult = await readSamlInput(values, positional);
-  if (inputResult.error) return { status: 2, message: inputResult.error };
+  if (inputResult.error) return { status: inputResult.invalidInput ? 1 : 2, message: inputResult.error };
   try {
     const report = auditSamlResponse(inputResult.input, policyResult.overrides);
     return {
@@ -206,7 +211,7 @@ async function relayCommand(flags, positional) {
   let value;
   if (positional.length === 0 || positional[0] === '-') {
     const result = await readBoundedStream(process.stdin, 65536);
-    if (result.error) return { status: 2, message: result.error };
+    if (result.error) return { status: result.invalidInput ? 1 : 2, message: result.error };
     value = result.text;
   } else {
     value = positional[0];

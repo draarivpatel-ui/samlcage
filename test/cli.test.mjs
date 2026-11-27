@@ -1,16 +1,20 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { ACS, AUDIENCE, FIXED_NOW, ISSUER, REQUEST_ID, validSaml } from './helpers.mjs';
 
 const cli = fileURLToPath(new URL('../bin/samlcage.mjs', import.meta.url));
 const valid = validSaml();
 const policyArgs = ['--issuer', ISSUER, '--audience', AUDIENCE, '--destination', ACS, '--in-response-to', REQUEST_ID, '--now', FIXED_NOW];
-const fixturePath = '/private/tmp/agent-work/L1520/samlcage-cli-valid.xml';
+const fixtureDirectory = mkdtempSync(join(tmpdir(), 'samlcage-cli-'));
+const fixturePath = join(fixtureDirectory, 'valid.xml');
 writeFileSync(fixturePath, valid);
+after(() => rmSync(fixtureDirectory, { recursive: true, force: true }));
 
 function run(args, input) {
   return spawnSync(process.execPath, [cli, ...args], { input, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
@@ -81,6 +85,11 @@ test('CLI audit dash stdin exits zero', () => {
 
 test('CLI stdin trailing newline does not corrupt XML input', () => {
   expectStatus(['audit', ...policyArgs], 0, valid + '\n');
+});
+
+test('CLI invalid UTF-8 stdin fails closed instead of lossy decoding', () => {
+  const result = expectStatus(['audit', ...policyArgs], 1, Buffer.from([0xff, 0xfe, 0xfd]));
+  assert.match(result.stderr, /not valid UTF-8/);
 });
 
 test('CLI hostile Destination exits one', () => {

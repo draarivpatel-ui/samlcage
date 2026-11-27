@@ -1866,6 +1866,10 @@ const SAMLCAGE_ERROR_CODES = Object.freeze({
   SIGNATURE_REFERENCE_TARGET_MISSING: 'SAMLCAGE_SIGNATURE_REFERENCE_TARGET_MISSING',
   SIGNATURE_REFERENCE_TARGET_MISMATCH: 'SAMLCAGE_SIGNATURE_REFERENCE_TARGET_MISMATCH',
   SIGNATURE_REFERENCE_AMBIGUOUS: 'SAMLCAGE_SIGNATURE_REFERENCE_AMBIGUOUS',
+  SIGNATURE_VALUE_MISSING: 'SAMLCAGE_SIGNATURE_VALUE_MISSING',
+  SIGNATURE_VALUE_INVALID: 'SAMLCAGE_SIGNATURE_VALUE_INVALID',
+  DIGEST_VALUE_MISSING: 'SAMLCAGE_DIGEST_VALUE_MISSING',
+  DIGEST_VALUE_INVALID: 'SAMLCAGE_DIGEST_VALUE_INVALID',
   DUPLICATE_ID: 'SAMLCAGE_DUPLICATE_ID',
   DUPLICATE_ID_CASE_INSENSITIVE: 'SAMLCAGE_DUPLICATE_ID_CASE_INSENSITIVE',
   EMPTY_ID: 'SAMLCAGE_EMPTY_ID',
@@ -1893,6 +1897,10 @@ const SAMLCAGE_ERROR_CODES = Object.freeze({
   IDENTITY_WHITESPACE: 'SAMLCAGE_IDENTITY_WHITESPACE',
   IDENTITY_UNSAFE_CHARACTERS: 'SAMLCAGE_IDENTITY_UNSAFE_CHARACTERS',
   IDENTITY_ELEMENT_UNTRUSTED_LOCATION: 'SAMLCAGE_IDENTITY_ELEMENT_UNTRUSTED_LOCATION',
+  IDENTITY_NESTED_ELEMENT: 'SAMLCAGE_IDENTITY_NESTED_ELEMENT',
+  SAML_ELEMENT_LOCATION_INVALID: 'SAMLCAGE_SAML_ELEMENT_LOCATION_INVALID',
+  SUBJECT_MULTIPLE: 'SAMLCAGE_SUBJECT_MULTIPLE',
+  AUDIENCE_RESTRICTION_MULTIPLE: 'SAMLCAGE_AUDIENCE_RESTRICTION_MULTIPLE',
   STATUS_MISSING: 'SAMLCAGE_STATUS_MISSING',
   STATUS_NOT_SUCCESS: 'SAMLCAGE_STATUS_NOT_SUCCESS',
   DESTINATION_MISSING: 'SAMLCAGE_DESTINATION_MISSING',
@@ -1922,6 +1930,7 @@ const SAMLCAGE_ERROR_CODES = Object.freeze({
   SUBJECTCONFIRMATIONDATA_MISSING: 'SAMLCAGE_SUBJECTCONFIRMATIONDATA_MISSING',
   SUBJECTCONFIRMATIONDATA_MULTIPLE: 'SAMLCAGE_SUBJECTCONFIRMATIONDATA_MULTIPLE',
   SUBJECTCONFIRMATION_EXPIRED: 'SAMLCAGE_SUBJECTCONFIRMATION_EXPIRED',
+  SUBJECTCONFIRMATION_NOT_YET_VALID: 'SAMLCAGE_SUBJECTCONFIRMATION_NOT_YET_VALID',
   SUBJECTCONFIRMATION_METHOD_UNSUPPORTED: 'SAMLCAGE_SUBJECTCONFIRMATION_METHOD_UNSUPPORTED',
   REPLAY_DETECTED: 'SAMLCAGE_REPLAY_DETECTED',
   REPLAY_GUARD_INVALID: 'SAMLCAGE_REPLAY_GUARD_INVALID',
@@ -1967,6 +1976,34 @@ const DEFAULT_ALLOWED_CANONICALIZATION = Object.freeze([
   'http://www.w3.org/2001/10/xml-exc-c14n#WithComments',
   'http://www.w3.org/TR/2001/REC-xml-c14n-20010315',
   'http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments'
+]);
+const DEFAULT_ALLOWED_SIGNATURE_METHODS = Object.freeze([
+  'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
+  'http://www.w3.org/2001/04/xmldsig-more#rsa-sha384',
+  'http://www.w3.org/2001/04/xmldsig-more#rsa-sha512',
+  'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256',
+  'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384',
+  'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512',
+  'http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1',
+  'http://www.w3.org/2007/05/xmldsig-more#sha384-rsa-MGF1',
+  'http://www.w3.org/2007/05/xmldsig-more#sha512-rsa-MGF1'
+]);
+const DEFAULT_ALLOWED_DIGEST_METHODS = Object.freeze([
+  'http://www.w3.org/2001/04/xmlenc#sha256',
+  'http://www.w3.org/2001/04/xmlenc#sha384',
+  'http://www.w3.org/2001/04/xmlenc#sha512'
+]);
+const SAML_PROTOCOL_SECURITY_ELEMENTS = new Set(['Response', 'Status', 'StatusCode', 'StatusDetail', 'StatusMessage', 'Extensions']);
+const SAML_ASSERTION_SECURITY_ELEMENTS = new Set([
+  'Assertion', 'Issuer', 'Subject', 'NameID', 'SubjectConfirmation', 'SubjectConfirmationData',
+  'Conditions', 'AudienceRestriction', 'Audience', 'Advice', 'AttributeStatement', 'Attribute',
+  'AttributeValue', 'AuthnStatement', 'AuthnContext', 'AuthnContextClassRef', 'EncryptedAssertion',
+  'EncryptedID', 'BaseID'
+]);
+const XMLDSIG_SECURITY_ELEMENTS = new Set([
+  'Signature', 'SignedInfo', 'CanonicalizationMethod', 'SignatureMethod', 'Reference', 'Transforms',
+  'Transform', 'DigestMethod', 'DigestValue', 'SignatureValue', 'KeyInfo', 'RetrievalMethod',
+  'Object', 'X509Data', 'X509Certificate', 'KeyValue'
 ]);
 const OBJECT_INJECTION_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'toString', 'valueOf']);
 const HASH_RANK = Object.freeze({ md5: 0, sha1: 1, sha224: 2, sha256: 3, sha384: 4, sha512: 5 });
@@ -2081,8 +2118,8 @@ const POLICY_DEFAULTS = {
   reportOnly: false,
   allowedTransforms: DEFAULT_ALLOWED_TRANSFORMS,
   allowedCanonicalizationMethods: DEFAULT_ALLOWED_CANONICALIZATION,
-  allowedSignatureMethods: null,
-  allowedDigestMethods: null
+  allowedSignatureMethods: DEFAULT_ALLOWED_SIGNATURE_METHODS,
+  allowedDigestMethods: DEFAULT_ALLOWED_DIGEST_METHODS
 };
 
 const ENTERPRISE_OVERRIDES = {
@@ -2161,7 +2198,9 @@ function hashPolicyValue(output, key) {
 }
 
 function isValidHttpsUrlString(value) {
-  if (typeof value !== 'string' || value.length > 2048) return false;
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2048) return false;
+  if (!value.startsWith('https://') || value.includes('\\') || /\s/u.test(value) || XML_UNSAFE_PATTERN.test(value) || hasUnpairedSurrogate(value)) return false;
+  if (/%(?:0[0-9a-f]|1[0-9a-f]|20|5c|7f)/iu.test(value)) return false;
   let parsed;
   try {
     parsed = new URL(value);
@@ -2239,10 +2278,6 @@ function createSamlPolicy(base, overrides) {
   stringArrayPolicyValue(output, 'allowedCanonicalizationMethods');
   stringArrayPolicyValue(output, 'allowedSignatureMethods');
   stringArrayPolicyValue(output, 'allowedDigestMethods');
-  if (output.allowedTransforms !== null) output.allowedTransforms = output.allowedTransforms.map((item) => item.toLowerCase());
-  if (output.allowedCanonicalizationMethods !== null) output.allowedCanonicalizationMethods = output.allowedCanonicalizationMethods.map((item) => item.toLowerCase());
-  if (output.allowedSignatureMethods !== null) output.allowedSignatureMethods = output.allowedSignatureMethods.map((item) => item.toLowerCase());
-  if (output.allowedDigestMethods !== null) output.allowedDigestMethods = output.allowedDigestMethods.map((item) => item.toLowerCase());
   if (output.replayGuard !== null && (typeof output.replayGuard !== 'object' || typeof output.replayGuard.checkAndStore !== 'function')) {
     invalidOptions('replayGuard must expose checkAndStore', 'replayGuard');
   }
@@ -2391,16 +2426,12 @@ function addInputFinding(sink, code, message, detail) {
 function decodeBase64Strict(text) {
   if (typeof text !== 'string' || text.length === 0) return null;
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text)) return null;
-  if (text.length % 4 === 1) return null;
+  if (text.length % 4 !== 0) return null;
   const firstPadding = text.indexOf('=');
   if (firstPadding !== -1 && firstPadding < text.length - 2) return null;
-  if (firstPadding !== -1 && !/^[A-Za-z0-9+/]/.test(text.slice(0, firstPadding))) return null;
   const decoded = Buffer.from(text, 'base64');
   if (decoded.length === 0 && text.length !== 0) return null;
-  const canonical = decoded.toString('base64');
-  const normalizedInput = text.slice(0, text.length - (text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0));
-  const normalizedCanonical = canonical.slice(0, canonical.length - (canonical.endsWith('==') ? 2 : canonical.endsWith('=') ? 1 : 0));
-  if (normalizedInput !== normalizedCanonical) return null;
+  if (text !== decoded.toString('base64')) return null;
   return new Uint8Array(decoded.buffer, decoded.byteOffset, decoded.byteLength);
 }
 
@@ -2511,7 +2542,11 @@ function decodeSamlInput(input, policy, sink) {
       inputBytes = bytesOfString(input);
       if (inputBytes > policy.maxInputBytes) {
         addInputFinding(sink, CODE.INPUT_TOO_LARGE, 'SAML XML input exceeds the byte cap', { limit: policy.maxInputBytes, actual: inputBytes });
-        return null;
+        return { text: null, transport, inputBytes, xmlBytes, compressedBytes };
+      }
+      if (hasUnpairedSurrogate(input)) {
+        addInputFinding(sink, CODE.INVALID_INPUT, 'SAML XML input contains an unpaired UTF-16 surrogate');
+        return { text: null, transport, inputBytes, xmlBytes, compressedBytes };
       }
       const bytes = new Uint8Array(Buffer.from(input, 'utf8'));
       return { text: useXmlBytes(bytes), transport, inputBytes, xmlBytes, compressedBytes };
@@ -2689,7 +2724,7 @@ function scanUnicodeHostility(text, sink) {
     }
     if (codePoint > 0xFFFF) index += 1;
   }
-  const referencePattern = /&#(?:x([0-9A-Fa-f]{1,6})|([0-9]{1,7}));/g;
+  const referencePattern = /&#(?:x([0-9A-Fa-f]+)|([0-9]+));/g;
   let match;
   while ((match = referencePattern.exec(text)) !== null) {
     const codePoint = match[1] === undefined ? Number.parseInt(match[2], 10) : Number.parseInt(match[1], 16);
@@ -2757,6 +2792,11 @@ function childRecords(index, record, localName) {
   return children.filter((child) => child.element.localName === localName);
 }
 
+function childRecordsInNamespace(index, record, localName, namespaceURI) {
+  const children = index.childrenOf.get(record) || [];
+  return children.filter((child) => child.element.localName === localName && child.element.namespaceURI === namespaceURI);
+}
+
 function isDescendantOf(record, ancestor) {
   let current = record.parent;
   while (current !== null) {
@@ -2768,6 +2808,10 @@ function isDescendantOf(record, ancestor) {
 
 function descendantRecords(index, record, localName) {
   return index.records.filter((candidate) => candidate !== record && candidate.element.localName === localName && isDescendantOf(candidate, record));
+}
+
+function descendantRecordsInNamespace(index, record, localName, namespaceURI) {
+  return index.records.filter((candidate) => candidate !== record && candidate.element.localName === localName && candidate.element.namespaceURI === namespaceURI && isDescendantOf(candidate, record));
 }
 
 function attributeValue(element, name) {
@@ -2811,6 +2855,73 @@ function firstIdValue(element) {
   return attributes.length === 0 ? null : attributes[0].value;
 }
 
+function auditSecurityNamespaces(index, sink) {
+  for (const record of index.records) {
+    const localName = record.element.localName;
+    let expected = null;
+    let code = null;
+    let label = null;
+    if (SAML_PROTOCOL_SECURITY_ELEMENTS.has(localName)) {
+      expected = SAML_PROTOCOL_NS;
+      code = CODE.RESPONSE_NAMESPACE_INVALID;
+      label = 'SAML protocol security element is not in the SAML protocol namespace';
+    } else if (SAML_ASSERTION_SECURITY_ELEMENTS.has(localName)) {
+      expected = SAML_ASSERTION_NS;
+      code = CODE.ASSERTION_NAMESPACE_INVALID;
+      label = 'SAML assertion security element is not in the SAML assertion namespace';
+    } else if (XMLDSIG_SECURITY_ELEMENTS.has(localName)) {
+      expected = XMLDSIG_NS;
+      code = CODE.SIGNATURE_NAMESPACE_INVALID;
+      label = 'XMLDSig security element is not in the XMLDSig namespace';
+    }
+    if (expected !== null && record.element.namespaceURI !== expected) {
+      sink.add(makeFinding(code, SEVERITY.CRITICAL, label, record.path, { element: localName }));
+    }
+  }
+}
+
+function auditSecurityElementLocations(index, sink) {
+  const parentRules = new Map([
+    ['Response', null],
+    ['Issuer', new Set(['Response', 'Assertion'])],
+    ['Subject', new Set(['Assertion'])],
+    ['NameID', new Set(['Subject'])],
+    ['SubjectConfirmation', new Set(['Subject'])],
+    ['SubjectConfirmationData', new Set(['SubjectConfirmation'])],
+    ['Conditions', new Set(['Assertion'])],
+    ['AudienceRestriction', new Set(['Conditions'])],
+    ['Audience', new Set(['AudienceRestriction'])],
+    ['Status', new Set(['Response'])],
+    ['StatusCode', new Set(['Status', 'StatusCode'])],
+    ['Signature', new Set(['Response', 'Assertion'])],
+    ['SignedInfo', new Set(['Signature'])],
+    ['CanonicalizationMethod', new Set(['SignedInfo'])],
+    ['SignatureMethod', new Set(['SignedInfo'])],
+    ['Reference', new Set(['SignedInfo'])],
+    ['Transforms', new Set(['Reference'])],
+    ['Transform', new Set(['Transforms'])],
+    ['DigestMethod', new Set(['Reference'])],
+    ['DigestValue', new Set(['Reference'])],
+    ['SignatureValue', new Set(['Signature'])],
+    ['KeyInfo', new Set(['Signature'])],
+    ['RetrievalMethod', new Set(['KeyInfo'])],
+    ['Object', new Set(['Signature'])],
+    ['X509Data', new Set(['KeyInfo'])],
+    ['X509Certificate', new Set(['X509Data'])],
+    ['KeyValue', new Set(['KeyInfo'])]
+  ]);
+  for (const record of index.records) {
+    const localName = record.element.localName;
+    if (!parentRules.has(localName)) continue;
+    const allowed = parentRules.get(localName);
+    const parentName = record.parent === null ? null : record.parent.element.localName;
+    const valid = allowed === null ? record.parent === null && record === index.rootRecord : parentName !== null && allowed.has(parentName);
+    if (!valid) {
+      sink.add(makeFinding(CODE.SAML_ELEMENT_LOCATION_INVALID, SEVERITY.CRITICAL, 'security-critical SAML element appears outside its schema-valid parent position', record.path, { element: localName }));
+    }
+  }
+}
+
 function scanPrototypeNames(index, sink) {
   for (const record of index.records) {
     if (OBJECT_INJECTION_KEYS.has(record.element.name) || OBJECT_INJECTION_KEYS.has(record.element.localName)) {
@@ -2837,8 +2948,8 @@ function auditIds(index, sink) {
       if (value.length === 0) {
         sink.add(makeFinding(CODE.EMPTY_ID, SEVERITY.CRITICAL, 'XML ID attribute is empty', record.path, { attribute: attribute.name }));
       }
-      if (/^\s|\s$/.test(value) || XML_UNSAFE_PATTERN.test(value)) {
-        sink.add(makeFinding(CODE.ID_INVALID, SEVERITY.HIGH, 'XML ID attribute contains hostile whitespace or formatting characters', record.path, { attribute: attribute.name }));
+      if (!/^[A-Za-z_][A-Za-z0-9._-]*$/u.test(value) || XML_UNSAFE_PATTERN.test(value) || hasUnpairedSurrogate(value)) {
+        sink.add(makeFinding(CODE.ID_INVALID, SEVERITY.HIGH, 'XML ID must be a strict ASCII NCName with no whitespace, percent encoding, colon, or hostile characters', record.path, { attribute: attribute.name }));
       }
       if (!exact.has(value)) exact.set(value, []);
       exact.get(value).push(record);
@@ -2881,8 +2992,12 @@ function auditAlgorithm(value, minimumHash, allowedList, weakCode, unsupportedCo
     sink.add(makeFinding(unsupportedCode, SEVERITY.CRITICAL, label + ' algorithm is missing', path));
     return false;
   }
-  const lower = value.toLowerCase();
   let unacceptable = false;
+  if (/\s/u.test(value) || XML_UNSAFE_PATTERN.test(value) || hasUnpairedSurrogate(value)) {
+    sink.add(makeFinding(unsupportedCode, SEVERITY.CRITICAL, label + ' algorithm URI contains whitespace or hostile characters', path, { algorithmLength: value.length }));
+    unacceptable = true;
+  }
+  const lower = value.toLowerCase();
   const hash = hashFromAlgorithm(lower);
   if (hash === null) {
     sink.add(makeFinding(unsupportedCode, SEVERITY.CRITICAL, label + ' algorithm does not identify an approved hash function', path, { algorithmLength: value.length }));
@@ -2891,18 +3006,22 @@ function auditAlgorithm(value, minimumHash, allowedList, weakCode, unsupportedCo
     sink.add(makeFinding(weakCode, SEVERITY.CRITICAL, label + ' uses a weak or deprecated hash algorithm', path, { minimum: minimumHash }));
     unacceptable = true;
   }
-  if (allowedList !== null && !allowedList.includes(lower)) {
-    sink.add(makeFinding(unsupportedCode, SEVERITY.CRITICAL, label + ' algorithm is outside the configured allowlist', path, { algorithmLength: value.length }));
+  if (label === 'SignatureMethod' && lower.includes('hmac')) {
+    sink.add(makeFinding(unsupportedCode, SEVERITY.CRITICAL, 'symmetric HMAC signature methods are not accepted for SAML IdP signatures', path, { algorithmLength: value.length }));
+    unacceptable = true;
+  }
+  if (allowedList !== null && !allowedList.includes(value)) {
+    sink.add(makeFinding(unsupportedCode, SEVERITY.CRITICAL, label + ' algorithm is outside the configured exact-match allowlist', path, { algorithmLength: value.length }));
     unacceptable = true;
   }
   return !unacceptable;
 }
 
 function auditTransforms(referenceRecord, index, policy, sink) {
-  const transformsContainers = childRecords(index, referenceRecord, 'Transforms');
+  const transformsContainers = childRecordsInNamespace(index, referenceRecord, 'Transforms', XMLDSIG_NS);
   const transformRecords = [];
   for (const container of transformsContainers) {
-    transformRecords.push(...childRecords(index, container, 'Transform'));
+    transformRecords.push(...childRecordsInNamespace(index, container, 'Transform', XMLDSIG_NS));
   }
   let hasEnveloped = false;
   let acceptable = transformsContainers.length <= 1;
@@ -2917,12 +3036,15 @@ function auditTransforms(referenceRecord, index, policy, sink) {
       continue;
     }
     const lower = algorithm.toLowerCase();
-    if (lower === ENVELOPED_TRANSFORM) hasEnveloped = true;
-    if (lower.includes('xslt') || lower.includes('xpath') || lower.includes('xmldsig-filter2')) {
+    if (algorithm === ENVELOPED_TRANSFORM) hasEnveloped = true;
+    if (/\s/u.test(algorithm) || XML_UNSAFE_PATTERN.test(algorithm) || hasUnpairedSurrogate(algorithm)) {
+      sink.add(makeFinding(CODE.TRANSFORM_UNSUPPORTED, SEVERITY.CRITICAL, 'transform algorithm URI contains whitespace or hostile characters', transform.path));
+      acceptable = false;
+    } else if (lower.includes('xslt') || lower.includes('xpath') || lower.includes('xmldsig-filter2')) {
       sink.add(makeFinding(CODE.TRANSFORM_DANGEROUS, SEVERITY.CRITICAL, 'dangerous XSLT or XPath signature transform rejected', transform.path));
       acceptable = false;
-    } else if (policy.allowedTransforms !== null && !policy.allowedTransforms.includes(lower)) {
-      sink.add(makeFinding(CODE.TRANSFORM_UNSUPPORTED, SEVERITY.CRITICAL, 'signature transform is outside the configured allowlist', transform.path, { algorithmLength: algorithm.length }));
+    } else if (policy.allowedTransforms !== null && !policy.allowedTransforms.includes(algorithm)) {
+      sink.add(makeFinding(CODE.TRANSFORM_UNSUPPORTED, SEVERITY.CRITICAL, 'signature transform is outside the configured exact-match allowlist', transform.path, { algorithmLength: algorithm.length }));
       acceptable = false;
     }
   }
@@ -2947,6 +3069,25 @@ function auditKeyInfo(signatureRecord, index, policy, sink) {
     if (!policy.allowRetrievalMethod) acceptable = false;
   }
   return acceptable;
+}
+
+function auditRequiredSimpleValue(parentRecord, index, localName, missingCode, invalidCode, sink) {
+  const records = childRecordsInNamespace(index, parentRecord, localName, XMLDSIG_NS);
+  if (records.length === 0) {
+    sink.add(makeFinding(missingCode, SEVERITY.CRITICAL, localName + ' is missing', parentRecord.path));
+    return false;
+  }
+  if (records.length !== 1) {
+    sink.add(makeFinding(invalidCode, SEVERITY.CRITICAL, 'multiple ' + localName + ' elements create signature ambiguity', parentRecord.path, { count: records.length }));
+    return false;
+  }
+  const record = records[0];
+  const compact = textContent(record.element).replace(/\s+/gu, '');
+  if (compact.length === 0 || elementChildren(record.element).length > 0 || hasNodeTypeWithin(record.element, 'comment') || hasNodeTypeWithin(record.element, 'cdata')) {
+    sink.add(makeFinding(invalidCode, SEVERITY.CRITICAL, localName + ' is empty or contains non-text content', record.path));
+    return false;
+  }
+  return true;
 }
 
 function auditSignatures(index, ids, policy, sink) {
@@ -2976,7 +3117,6 @@ function auditSignatures(index, ids, policy, sink) {
   for (const signature of signatures) {
     let structurallyValid = true;
     if (signature.element.namespaceURI !== XMLDSIG_NS) {
-      sink.add(makeFinding(CODE.SIGNATURE_NAMESPACE_INVALID, SEVERITY.CRITICAL, 'Signature element is not in the XMLDSig namespace', signature.path));
       structurallyValid = false;
     }
     const parent = signature.parent;
@@ -2984,28 +3124,30 @@ function auditSignatures(index, ids, policy, sink) {
       sink.add(makeFinding(CODE.SIGNATURE_LOCATION_INVALID, SEVERITY.CRITICAL, 'Signature is not a direct child of the Response or Assertion it claims to protect', signature.path));
       structurallyValid = false;
     }
-    const signedInfos = childRecords(index, signature, 'SignedInfo');
+    if (!auditRequiredSimpleValue(signature, index, 'SignatureValue', CODE.SIGNATURE_VALUE_MISSING, CODE.SIGNATURE_VALUE_INVALID, sink)) structurallyValid = false;
+    const signedInfos = childRecordsInNamespace(index, signature, 'SignedInfo', XMLDSIG_NS);
     if (signedInfos.length !== 1) {
-      sink.add(makeFinding(CODE.SIGNED_INFO_INVALID, SEVERITY.CRITICAL, 'Signature must contain exactly one SignedInfo element', signature.path, { count: signedInfos.length }));
+      sink.add(makeFinding(CODE.SIGNED_INFO_INVALID, SEVERITY.CRITICAL, 'Signature must contain exactly one SignedInfo element in the XMLDSig namespace', signature.path, { count: signedInfos.length }));
       structurallyValid = false;
       continue;
     }
     const signedInfo = signedInfos[0];
-    const canonicalizations = childRecords(index, signedInfo, 'CanonicalizationMethod');
+    const canonicalizations = childRecordsInNamespace(index, signedInfo, 'CanonicalizationMethod', XMLDSIG_NS);
     if (canonicalizations.length !== 1) {
-      sink.add(makeFinding(CODE.CANONICALIZATION_UNSUPPORTED, SEVERITY.CRITICAL, 'SignedInfo must contain exactly one CanonicalizationMethod', signedInfo.path, { count: canonicalizations.length }));
+      sink.add(makeFinding(CODE.CANONICALIZATION_UNSUPPORTED, SEVERITY.CRITICAL, 'SignedInfo must contain exactly one CanonicalizationMethod in the XMLDSig namespace', signedInfo.path, { count: canonicalizations.length }));
       structurallyValid = false;
     } else {
       const algorithm = attributeValue(canonicalizations[0].element, 'Algorithm');
       const lower = typeof algorithm === 'string' ? algorithm.toLowerCase() : '';
-      if (lower.includes('xslt') || lower.includes('xpath') || (policy.allowedCanonicalizationMethods !== null && !policy.allowedCanonicalizationMethods.includes(lower))) {
-        sink.add(makeFinding(CODE.CANONICALIZATION_UNSUPPORTED, SEVERITY.CRITICAL, 'canonicalization algorithm is dangerous or outside the configured allowlist', canonicalizations[0].path));
+      const hostile = typeof algorithm !== 'string' || algorithm.length === 0 || /\s/u.test(algorithm) || XML_UNSAFE_PATTERN.test(algorithm) || hasUnpairedSurrogate(algorithm);
+      if (hostile || lower.includes('xslt') || lower.includes('xpath') || (policy.allowedCanonicalizationMethods !== null && !policy.allowedCanonicalizationMethods.includes(algorithm))) {
+        sink.add(makeFinding(CODE.CANONICALIZATION_UNSUPPORTED, SEVERITY.CRITICAL, 'canonicalization algorithm is dangerous or outside the configured exact-match allowlist', canonicalizations[0].path));
         structurallyValid = false;
       }
     }
-    const signatureMethods = childRecords(index, signedInfo, 'SignatureMethod');
+    const signatureMethods = childRecordsInNamespace(index, signedInfo, 'SignatureMethod', XMLDSIG_NS);
     if (signatureMethods.length !== 1) {
-      sink.add(makeFinding(CODE.SIGNATURE_ALGORITHM_UNSUPPORTED, SEVERITY.CRITICAL, 'SignedInfo must contain exactly one SignatureMethod', signedInfo.path, { count: signatureMethods.length }));
+      sink.add(makeFinding(CODE.SIGNATURE_ALGORITHM_UNSUPPORTED, SEVERITY.CRITICAL, 'SignedInfo must contain exactly one SignatureMethod in the XMLDSig namespace', signedInfo.path, { count: signatureMethods.length }));
       structurallyValid = false;
     } else if (!auditAlgorithm(
       attributeValue(signatureMethods[0].element, 'Algorithm'),
@@ -3018,9 +3160,9 @@ function auditSignatures(index, ids, policy, sink) {
       sink
     )) structurallyValid = false;
 
-    const references = childRecords(index, signedInfo, 'Reference');
+    const references = childRecordsInNamespace(index, signedInfo, 'Reference', XMLDSIG_NS);
     if (references.length === 0) {
-      sink.add(makeFinding(CODE.SIGNATURE_REFERENCE_MISSING, SEVERITY.CRITICAL, 'SignedInfo contains no Reference element', signedInfo.path));
+      sink.add(makeFinding(CODE.SIGNATURE_REFERENCE_MISSING, SEVERITY.CRITICAL, 'SignedInfo contains no Reference element in the XMLDSig namespace', signedInfo.path));
       structurallyValid = false;
     }
     if (references.length > 1) {
@@ -3039,8 +3181,8 @@ function auditSignatures(index, ids, policy, sink) {
         structurallyValid = false;
         continue;
       }
-      if (uri.length === 1 || XML_UNSAFE_PATTERN.test(uri) || /\s/u.test(uri)) {
-        sink.add(makeFinding(CODE.SIGNATURE_REFERENCE_URI_INVALID, SEVERITY.CRITICAL, 'Reference URI fragment is empty or contains hostile characters', reference.path, { uriLength: uri.length }));
+      if (uri.length === 1 || uri.includes('%') || XML_UNSAFE_PATTERN.test(uri) || /\s/u.test(uri)) {
+        sink.add(makeFinding(CODE.SIGNATURE_REFERENCE_URI_INVALID, SEVERITY.CRITICAL, 'Reference URI fragment is empty, percent-encoded, or contains hostile characters', reference.path, { uriLength: uri.length }));
         structurallyValid = false;
         continue;
       }
@@ -3067,9 +3209,9 @@ function auditSignatures(index, ids, policy, sink) {
         structurallyValid = false;
       }
       if (!auditTransforms(reference, index, policy, sink)) structurallyValid = false;
-      const digestMethods = descendantRecords(index, reference, 'DigestMethod');
+      const digestMethods = childRecordsInNamespace(index, reference, 'DigestMethod', XMLDSIG_NS);
       if (digestMethods.length !== 1) {
-        sink.add(makeFinding(CODE.DIGEST_ALGORITHM_UNSUPPORTED, SEVERITY.CRITICAL, 'Reference must contain exactly one DigestMethod', reference.path, { count: digestMethods.length }));
+        sink.add(makeFinding(CODE.DIGEST_ALGORITHM_UNSUPPORTED, SEVERITY.CRITICAL, 'Reference must contain exactly one direct DigestMethod in the XMLDSig namespace', reference.path, { count: digestMethods.length }));
         structurallyValid = false;
       } else if (!auditAlgorithm(
         attributeValue(digestMethods[0].element, 'Algorithm'),
@@ -3081,9 +3223,21 @@ function auditSignatures(index, ids, policy, sink) {
         'DigestMethod',
         sink
       )) structurallyValid = false;
+      if (!auditRequiredSimpleValue(reference, index, 'DigestValue', CODE.DIGEST_VALUE_MISSING, CODE.DIGEST_VALUE_INVALID, sink)) structurallyValid = false;
       if (structurallyValid && parent !== null && target === parent) validTargets.push({ signature, target });
     }
     if (!auditKeyInfo(signature, index, policy, sink)) structurallyValid = false;
+  }
+  for (const retrieval of index.records.filter((record) => record.element.localName === 'RetrievalMethod')) {
+    if (signatures.some((signature) => isDescendantOf(retrieval, signature))) continue;
+    const uri = attributeValue(retrieval.element, 'URI');
+    const external = typeof uri !== 'string' || uri.length === 0 || !uri.startsWith('#');
+    sink.add(makeFinding(
+      external ? CODE.RETRIEVAL_METHOD_SSRF : CODE.RETRIEVAL_METHOD_FORBIDDEN,
+      external ? SEVERITY.CRITICAL : SEVERITY.HIGH,
+      external ? 'out-of-position external KeyInfo RetrievalMethod can trigger SSRF during key resolution' : 'out-of-position KeyInfo RetrievalMethod resolution is disabled by policy',
+      retrieval.path
+    ));
   }
   return { signatures, validTargets, targetOwners };
 }
@@ -3140,7 +3294,18 @@ function auditAssertionTopology(index, signatureAudit, policy, sink, topology) {
 
 function directTextIdentityValue(records) {
   if (records.length === 0) return null;
-  return textContent(records[0].element);
+  let output = '';
+  for (const child of records[0].element.children) {
+    if (child.type === 'text' || child.type === 'cdata') output += child.value;
+  }
+  return output;
+}
+
+function auditSimpleIdentityShape(record, sink) {
+  if (record.element.localName === 'AttributeValue' || record.element.localName === 'StatusCode') return;
+  if (elementChildren(record.element).length > 0) {
+    sink.add(makeFinding(CODE.IDENTITY_NESTED_ELEMENT, SEVERITY.CRITICAL, 'simple SAML identity content contains a nested element and can be interpreted differently by XML parsers', record.path));
+  }
 }
 
 function identityWhitespaceOrUnsafe(value) {
@@ -3188,6 +3353,7 @@ function auditIdentity(index, rootRecord, assertions, policy, sink) {
     if (hasCdata) {
       sink.add(makeFinding(CODE.IDENTITY_CDATA, SEVERITY.HIGH, 'CDATA inside a SAML identity element enables parser differential identity handling', record.path));
     }
+    auditSimpleIdentityShape(record, sink);
   }
 
   const responseIssuers = rootRecord === null ? [] : childRecords(index, rootRecord, 'Issuer');
@@ -3215,6 +3381,9 @@ function auditIdentity(index, rootRecord, assertions, policy, sink) {
     const subjects = childRecords(index, assertion, 'Subject');
     if (subjects.length === 0) {
       sink.add(makeFinding(CODE.SUBJECT_MISSING, SEVERITY.CRITICAL, 'Assertion Subject is missing', assertion.path));
+    }
+    if (subjects.length > 1) {
+      sink.add(makeFinding(CODE.SUBJECT_MULTIPLE, SEVERITY.CRITICAL, 'multiple Subject elements create identity selection ambiguity', subjects[1].path, { count: subjects.length }));
     }
     const nameIds = descendantRecords(index, assertion, 'NameID');
     if (nameIds.length === 0) {
@@ -3264,6 +3433,13 @@ function auditStatus(index, rootRecord, policy, sink) {
   if (value !== STATUS_SUCCESS) {
     sink.add(makeFinding(CODE.STATUS_NOT_SUCCESS, SEVERITY.CRITICAL, 'SAML StatusCode is not Success', statusCodes[0].path));
   }
+  const nestedCodes = descendantRecords(index, statusCodes[0], 'StatusCode');
+  for (const nested of nestedCodes) {
+    const nestedValue = attributeValue(nested.element, 'Value');
+    if (nestedValue !== STATUS_SUCCESS) {
+      sink.add(makeFinding(CODE.STATUS_NOT_SUCCESS, SEVERITY.CRITICAL, 'nested SAML StatusCode is not Success even when the top-level status claims Success', nested.path));
+    }
+  }
 }
 
 function timeAttribute(element, name, path, required, label, sink) {
@@ -3306,14 +3482,36 @@ function validateHttpsAttribute(value) {
 }
 
 function auditAudience(index, conditionsRecord, assertion, policy, sink) {
-  const audienceRecords = conditionsRecord === null ? [] : descendantRecords(index, conditionsRecord, 'Audience');
+  if (conditionsRecord === null) {
+    if (policy.requireAudience || policy.expectedAudience !== null) {
+      sink.add(makeFinding(CODE.AUDIENCE_MISSING, SEVERITY.CRITICAL, 'AudienceRestriction Audience is missing', assertion.path));
+    }
+    return;
+  }
+  const restrictions = childRecords(index, conditionsRecord, 'AudienceRestriction');
+  if (restrictions.length > 1) {
+    sink.add(makeFinding(CODE.AUDIENCE_RESTRICTION_MULTIPLE, SEVERITY.CRITICAL, 'multiple AudienceRestriction elements create audience selection ambiguity', restrictions[1].path, { count: restrictions.length }));
+  }
+  const audienceRecords = [];
+  for (const restriction of restrictions) audienceRecords.push(...childRecords(index, restriction, 'Audience'));
   const values = audienceRecords.map((record) => textContent(record.element));
   if ((policy.requireAudience || policy.expectedAudience !== null) && values.length === 0) {
     sink.add(makeFinding(CODE.AUDIENCE_MISSING, SEVERITY.CRITICAL, 'AudienceRestriction Audience is missing', assertion.path));
     return;
   }
+  for (let position = 0; position < audienceRecords.length; position += 1) {
+    const value = values[position];
+    const reason = identityWhitespaceOrUnsafe(value);
+    if (reason === 'empty') {
+      sink.add(makeFinding(CODE.AUDIENCE_MISSING, SEVERITY.CRITICAL, 'Audience is empty', audienceRecords[position].path));
+    } else if (reason === 'whitespace') {
+      sink.add(makeFinding(CODE.IDENTITY_WHITESPACE, SEVERITY.HIGH, 'Audience contains whitespace that can diverge across identity comparisons', audienceRecords[position].path, { valueLength: value.length }));
+    } else if (reason === 'unsafe') {
+      sink.add(makeFinding(CODE.IDENTITY_UNSAFE_CHARACTERS, SEVERITY.CRITICAL, 'Audience contains hidden control or bidirectional formatting characters', audienceRecords[position].path, { valueLength: value.length }));
+    }
+  }
   if (policy.expectedAudience !== null && !values.includes(policy.expectedAudience)) {
-    sink.add(makeFinding(CODE.AUDIENCE_MISMATCH, SEVERITY.CRITICAL, 'Audience does not exactly match the expected service provider entityID', conditionsRecord === null ? assertion.path : conditionsRecord.path));
+    sink.add(makeFinding(CODE.AUDIENCE_MISMATCH, SEVERITY.CRITICAL, 'Audience does not exactly match the expected service provider entityID', conditionsRecord.path));
   }
 }
 
@@ -3359,7 +3557,14 @@ function auditSubjectConfirmation(index, rootRecord, assertion, policy, nowMs, s
     }
   }
 
+  const confirmationNotBefore = timeAttribute(data.element, 'NotBefore', data.path, false, 'SubjectConfirmationData', sink);
   const confirmationNotOnOrAfter = timeAttribute(data.element, 'NotOnOrAfter', data.path, policy.requireBearerConfirmation, 'SubjectConfirmationData', sink);
+  if (confirmationNotBefore !== null && confirmationNotOnOrAfter !== null && confirmationNotBefore > confirmationNotOnOrAfter) {
+    sink.add(makeFinding(CODE.TIME_INVALID, SEVERITY.CRITICAL, 'SubjectConfirmationData NotBefore is after NotOnOrAfter', data.path));
+  }
+  if (confirmationNotBefore !== null && nowMs + policy.clockSkewSeconds * 1000 < confirmationNotBefore) {
+    sink.add(makeFinding(CODE.SUBJECTCONFIRMATION_NOT_YET_VALID, SEVERITY.CRITICAL, 'SubjectConfirmationData NotBefore is in the future beyond allowed clock skew', data.path));
+  }
   if (confirmationNotOnOrAfter !== null && nowMs - policy.clockSkewSeconds * 1000 >= confirmationNotOnOrAfter) {
     sink.add(makeFinding(CODE.SUBJECTCONFIRMATION_EXPIRED, SEVERITY.CRITICAL, 'SubjectConfirmationData NotOnOrAfter has expired beyond allowed clock skew', data.path));
   }
@@ -3482,6 +3687,8 @@ function auditDocument(document, policy, sink, stats, topology) {
     sink.add(makeFinding(CODE.RESPONSE_NAMESPACE_INVALID, SEVERITY.CRITICAL, 'Response element is not in the SAML protocol namespace', root.path));
   }
   scanPrototypeNames(index, sink);
+  auditSecurityNamespaces(index, sink);
+  auditSecurityElementLocations(index, sink);
   const ids = auditIds(index, sink);
   const signatureAudit = auditSignatures(index, ids, policy, sink);
   const topologyResult = auditAssertionTopology(index, signatureAudit, policy, sink, topology);
@@ -3517,7 +3724,7 @@ function createReplayGuard(options) {
   const ttlMs = ttlSeconds * 1000;
   const nowMs = () => {
     const value = typeof nowOption === 'function' ? nowOption() : typeof nowOption === 'number' ? nowOption : Date.now();
-    if (!Number.isFinite(value)) throw new SamlCageError(CODE.REPLAY_GUARD_INVALID, 'replay guard clock returned a non-finite timestamp');
+    if (!Number.isFinite(value) || Math.abs(value) > 253402300799999) throw new SamlCageError(CODE.REPLAY_GUARD_INVALID, 'replay guard clock returned a non-finite or unbounded timestamp');
     return value;
   };
   const validateId = (id) => {
@@ -3640,7 +3847,7 @@ function auditRelayState(value, options) {
   }
   const decodings = [value];
   let current = value;
-  for (let round = 0; round < 2; round += 1) {
+  for (let round = 0; round < 32; round += 1) {
     const decoded = percentDecodeOnce(current);
     if (decoded === null) {
       add(relayFinding(CODE.RELAYSTATE_INVALID, SEVERITY.HIGH, 'RelayState percent encoding is malformed'));
@@ -3649,6 +3856,12 @@ function auditRelayState(value, options) {
     if (decoded === current) break;
     decodings.push(decoded);
     current = decoded;
+  }
+  for (const decodedValue of decodings) {
+    if (/\s/u.test(decodedValue) || XML_UNSAFE_PATTERN.test(decodedValue) || hasUnpairedSurrogate(decodedValue)) {
+      add(relayFinding(CODE.RELAYSTATE_CONTROL, SEVERITY.CRITICAL, 'RelayState contains literal or percent-encoded whitespace, control, or bidirectional formatting characters'));
+      break;
+    }
   }
   const probes = decodings.map((item) => item.toLowerCase());
   if (probes.some((item) => item.startsWith('//'))) {

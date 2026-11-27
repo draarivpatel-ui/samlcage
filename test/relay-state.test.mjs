@@ -190,5 +190,5 @@ for (const value of ['x', [42], Array(65).fill('a'), [''], ['a'.repeat(254)]]) {
 }
 
 test('double decoded safe token remains safe', () => {
-  expectSafe('%2520safe%2520');
+  expectSafe('%257Btoken%257D');
 });

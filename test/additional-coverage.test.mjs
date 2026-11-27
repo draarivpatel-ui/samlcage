@@ -14,7 +14,6 @@ const strongMethods = [
   'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256',
   'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384',
   'http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512',
-  'http://www.w3.org/2001/04/xmldsig-more#hmac-sha256'
 ];
 for (const method of strongMethods) {
   test('strong signature method accepted: ' + method.split('#').pop(), () => {

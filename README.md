@@ -8,7 +8,7 @@ It defends against:
 - duplicate and case-variant XML ID confusion
 - missing, empty, external, multiple, ambiguous, and non-enclosing XMLDSig references
 - XSLT and XPath signature transforms
-- SHA-1 and MD5 signature and digest algorithms
+- weak, symmetric-HMAC, unknown, and non-canonical signature and digest algorithms
 - external `KeyInfo` `RetrievalMethod` SSRF
 - XXE, DTDs, entity expansion, XInclude, external schema locations, and processing instructions
 - comment-truncation and CDATA injection in `NameID` and other identity-bearing elements, including CVE-2017-11427
@@ -78,14 +78,14 @@ The firewall accepts:
 
 `inputEncoding` can be `auto`, `xml`, `base64`, or `deflate-base64`. Auto mode recognizes XML first, then base64 XML, then raw-deflate base64. Decompression is bounded by byte and ratio caps.
 
-Base64 input is intentionally strict. Embedded whitespace and non-canonical padding are rejected because transport ambiguity is a parser differential.
+Base64 input is intentionally strict. Embedded whitespace, missing padding, and non-canonical padding are rejected because transport ambiguity is a parser differential.
 
 ## Policies
 
 Use `strict` unless a compatibility requirement forces otherwise.
 
-- `strict`: one assertion, exact bearer correlation, SHA-256 or stronger algorithms, tight time windows, strict response structure
-- `enterprise`: wider byte and time limits, optional IdP-initiated support when explicitly enabled, SHA-256 or stronger algorithms
+- `strict`: one assertion, exact bearer correlation, an exact allowlist of modern asymmetric SHA-2 signature methods and SHA-2 digest methods, tight time windows, strict response structure
+- `enterprise`: wider byte and time limits, optional IdP-initiated support when explicitly enabled, the same exact modern algorithm allowlist
 - `auditOnly`: reports findings without throwing from `validateSamlResponse`; the report still correctly says `safe: false`
 
 ```js
@@ -106,14 +106,17 @@ Useful limits include `maxInputBytes`, `maxXmlBytes`, `maxDepth`, `maxElements`,
 
 The firewall builds a namespace-aware tree and exact parent-child paths. It checks that:
 
-- every XML ID-like attribute is unique
-- case-insensitive ID collisions cannot exploit parser differentials
+- every XML ID-like attribute is unique and uses a strict ASCII NCName shape
+- case-insensitive, whitespace, percent-encoding, leading-digit, and colon ID collisions cannot exploit parser differentials
 - a `Signature` is a direct child of the exact `Response` or `Assertion` it references
+- XMLDSig and SAML security elements must use their correct namespace URIs even when prefixes are valid
 - each `SignedInfo` has exactly one same-document `Reference`
 - the reference target exists exactly once and is the enclosing response or assertion
 - no assertion is hidden in `Extensions`, `Advice`, `Object`, or `Signature`
 - every assertion is covered structurally by a response or assertion signature
 - multiple assertions and multiple signatures are rejected unless explicitly configured
+- `SignatureValue`, `DigestValue`, `DigestMethod`, and transform elements must occupy their exact XMLDSig schema positions
+- transforms and canonicalization methods are exact-match allowlisted; HMAC and unknown algorithm URIs are rejected
 - transforms are limited to enveloped signature and canonicalization transforms
 
 These structural checks are necessary before cryptographic verification because XSW attacks exploit the gap between the bytes a verifier signs and the elements an application later reads.
@@ -122,11 +125,11 @@ These structural checks are necessary before cryptographic verification because 
 
 XML comments and CDATA inside `NameID`, `Issuer`, `Audience`, `AttributeValue`, `StatusCode`, and `AuthnContextClassRef` are reported. In particular, this blocks comment-truncation attacks such as splitting a victim identity and attacker-controlled suffix across an XML comment.
 
-The firewall also detects multiple `NameID` or `Issuer` elements, missing issuers, response and assertion issuer mismatch, hidden control characters, bidirectional formatting characters, and whitespace spoofing.
+The firewall also detects multiple `NameID`, `Issuer`, `Subject`, or `AudienceRestriction` elements, missing issuers, response and assertion issuer mismatch, nested elements inside simple identity values, hidden control characters, bidirectional formatting characters, and whitespace spoofing.
 
 ## Time, audience, and replay validation
 
-The validator checks exact destination, recipient, audience, issuer, status, and `InResponseTo` values. Time values must be bounded XML dateTime values. `NotBefore`, `NotOnOrAfter`, `SubjectConfirmationData`, clock skew, and maximum assertion lifetime are enforced.
+The validator checks exact destination, recipient, audience, issuer, status, and `InResponseTo` values. Nested non-success status codes cannot hide under a top-level success status. Time values must be bounded XML dateTime values. `NotBefore`, `NotOnOrAfter`, `SubjectConfirmationData` including its optional `NotBefore`, clock skew, and maximum assertion lifetime are enforced.
 
 ```js
 import { createReplayGuard, validateSamlResponse } from 'samlcage';
@@ -157,7 +160,7 @@ const absolute = auditRelayState('https://app.example.test/after-login', {
 });
 ```
 
-The default policy accepts empty values, root-relative paths, and bounded opaque tokens. It rejects protocol-relative URLs, dangerous schemes, credentials, fragments, malformed percent encoding, backslashes, CRLF, control characters, bidirectional controls, and oversized values.
+The default policy accepts empty values, root-relative paths, and bounded opaque tokens. It rejects protocol-relative URLs, dangerous schemes, credentials, fragments, malformed percent encoding, backslashes, CRLF, control characters, bidirectional controls, and oversized values. Percent encoding is decoded repeatedly before those checks so encoded or multiply-encoded control characters and dangerous schemes cannot bypass validation.
 
 ## CLI
 
@@ -186,7 +189,8 @@ The package publishes ESM, generated CommonJS, and complete TypeScript declarati
 
 ## Security model notes
 
-- SAML XML must be UTF-8.
+- SAML XML must be UTF-8; invalid or unpaired-surrogate input is rejected instead of lossy re-decoded.
+- Destination and recipient URLs must be canonical HTTPS URL strings without whitespace, encoded controls, backslashes, credentials, or fragments.
 - DTDs and custom entities are never required by SAML Responses and are forbidden.
 - External schema and key resolution is forbidden.
 - Error messages and reports never include raw XML documents or private key material.

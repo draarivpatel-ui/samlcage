@@ -163,7 +163,7 @@ for (const key of arrayKeys) {
     input.push('mutation');
     assert.equal(policy[key].length, 1);
     assert.equal(Object.isFrozen(policy[key]), true);
-    assert.equal(policy[key][0], 'urn:example');
+    assert.equal(policy[key][0], 'urn:Example');
   });
 }
 

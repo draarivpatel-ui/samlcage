@@ -102,7 +102,7 @@ const referenceCases = [
   ['same host relative URI', signatureXml('response-id', { referenceUri: '/decoy' }), 'SAMLCAGE_SIGNATURE_REFERENCE_EXTERNAL'],
   ['missing target', signatureXml('response-id', { referenceUri: '#does-not-exist' }), 'SAMLCAGE_SIGNATURE_REFERENCE_TARGET_MISSING'],
   ['decoy assertion target from response signature', signatureXml('response-id', { referenceUri: '#assertion-id' }), 'SAMLCAGE_SIGNATURE_REFERENCE_TARGET_MISMATCH'],
-  ['whitespace in fragment', signatureXml('response-id', { referenceUri: '#response-id%20x' }), 'SAMLCAGE_SIGNATURE_REFERENCE_TARGET_MISSING']
+  ['whitespace in fragment', signatureXml('response-id', { referenceUri: '#response-id%20x' }), 'SAMLCAGE_SIGNATURE_REFERENCE_URI_INVALID']
 ];
 for (const [name, signature, code] of referenceCases) {
   test('reference firewall: ' + name, () => {
