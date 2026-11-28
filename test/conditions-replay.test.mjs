@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { auditSamlResponse, createReplayGuard, SamlCageError } from '../src/index.mjs';
+import { auditSamlResponse, createReplayGuard, SamlCageError, validateSamlResponse } from '../src/index.mjs';
 import { ACS, assertFinding, assertionXml, hasFinding, strictPolicy, validSaml, BEARER, REQUEST_ID } from './helpers.mjs';
 
 function audit(input, overrides = {}) {
@@ -252,13 +252,30 @@ test('replay guard expires entries after TTL', () => {
   assert.equal(guard.checkAndStore('a1').accepted, true);
 });
 
-test('replay guard evicts oldest entries at capacity', () => {
+test('replay guard fails closed at capacity instead of evicting unexpired entries', () => {
   const guard = createReplayGuard({ now: 100000, ttlSeconds: 60, maxEntries: 2 });
+  assert.equal(guard.checkAndStore('victim').accepted, true);
+  assert.equal(guard.checkAndStore('flood-1').accepted, true);
+  assert.throws(
+    () => guard.checkAndStore('flood-2'),
+    (error) => error instanceof SamlCageError && error.code === 'SAMLCAGE_REPLAY_CACHE_FULL',
+  );
+  assert.equal(guard.peek('victim').present, true);
+  assert.equal(guard.peek('flood-2').present, false);
+  const replay = guard.checkAndStore('victim');
+  assert.equal(replay.accepted, false);
+  assert.equal(replay.replay, true);
+});
+
+test('replay guard reuses capacity after entries expire', () => {
+  let now = 100000;
+  const guard = createReplayGuard({ now: () => now, ttlSeconds: 5, maxEntries: 2 });
   guard.checkAndStore('a');
   guard.checkAndStore('b');
+  now += 5001;
   const result = guard.checkAndStore('c');
   assert.equal(result.accepted, true);
-  assert.equal(result.evicted, 1);
+  assert.equal(result.evicted, 2);
   assert.equal(guard.peek('a').present, false);
   assert.equal(guard.peek('c').present, true);
 });
@@ -271,9 +288,66 @@ test('replay guard rejects hostile IDs', () => {
 test('policy replay guard integration detects replayed assertions', () => {
   const guard = createReplayGuard({ now: 1767225690000 });
   const input = validSaml();
-  assert.equal(audit(input, { replayGuard: guard }).safe, true);
+  assert.equal(guard.checkAndStore('assertion-id').accepted, true);
   const replayed = audit(input, { replayGuard: guard });
   assertFinding(replayed, 'SAMLCAGE_REPLAY_DETECTED');
+});
+
+test('policy replay guard audit is read-only before cryptographic verification', () => {
+  const guard = createReplayGuard({ now: 1767225690000 });
+  const input = validSaml();
+  const report = audit(input, { replayGuard: guard });
+  assert.equal(report.safe, true);
+  assert.equal(guard.size(), 0);
+  assert.equal(guard.checkAndStore('assertion-id').accepted, true);
+});
+
+test('unsigned flood traffic never consumes replay capacity or blocks a later valid assertion', () => {
+  const guard = createReplayGuard({ now: 1767225690000, ttlSeconds: 300, maxEntries: 1 });
+  for (let index = 0; index < 4; index += 1) {
+    const input = validSaml({
+      responseId: `flood-response-${index}`,
+      signature: '',
+      assertionOptions: { id: `flood-assertion-${index}` }
+    });
+    assert.throws(() => validateSamlResponse(input, strictPolicy({ replayGuard: guard })), SamlCageError);
+  }
+  assert.equal(guard.size(), 0);
+  const input = validSaml({
+    responseId: 'valid-response-after-flood',
+    assertionOptions: { id: 'valid-assertion-after-flood' }
+  });
+  const report = validateSamlResponse(input, strictPolicy({ replayGuard: guard }));
+  assert.equal(report.safe, true);
+  assert.equal(guard.checkAndStore('valid-assertion-after-flood').accepted, true);
+});
+
+test('replay guard check is non-mutating and capacity aware', () => {
+  let now = 100000;
+  const guard = createReplayGuard({ now: () => now, ttlSeconds: 5, maxEntries: 1 });
+  assert.equal(guard.checkAndStore('seen').accepted, true);
+  const stored = guard.check('seen');
+  assert.equal(stored.present, true);
+  assert.equal(stored.replay, true);
+  assert.equal(stored.capacityFull, true);
+  const fresh = guard.check('fresh');
+  assert.equal(fresh.present, false);
+  assert.equal(fresh.replay, false);
+  assert.equal(fresh.capacityFull, true);
+  assert.equal(guard.size(), 1);
+  now += 5001;
+  const expired = guard.check('seen');
+  assert.equal(expired.present, false);
+  assert.equal(expired.replay, false);
+  assert.equal(expired.capacityFull, false);
+  assert.equal(guard.prune(), 1);
+});
+
+test('policy replay guard integration surfaces cache-full fail-closed state', () => {
+  const guard = createReplayGuard({ now: 1767225690000, ttlSeconds: 300, maxEntries: 1 });
+  assert.equal(guard.checkAndStore('seeded-unexpired').accepted, true);
+  const report = audit(validSaml(), { replayGuard: guard });
+  assertFinding(report, 'SAMLCAGE_REPLAY_CACHE_FULL');
 });
 
 test('replay guard capacity methods are deterministic', () => {
@@ -281,10 +355,10 @@ test('replay guard capacity methods are deterministic', () => {
   assert.equal(guard.ttlSeconds(), 10);
   assert.equal(guard.maxEntries(), 1);
   guard.checkAndStore('one');
-  guard.checkAndStore('two');
+  assert.throws(() => guard.checkAndStore('two'), SamlCageError);
   assert.equal(guard.size(), 1);
-  assert.equal(guard.peek('one').present, false);
-  assert.equal(guard.peek('two').present, true);
+  assert.equal(guard.peek('one').present, true);
+  assert.equal(guard.peek('two').present, false);
   guard.clear();
   assert.equal(guard.size(), 0);
 });

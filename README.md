@@ -24,9 +24,10 @@ It defends against:
 
 The correct order is:
 
-1. Run `validateSamlResponse` or reject when `auditSamlResponse` is unsafe.
+1. Run `validateSamlResponse` or reject when `auditSamlResponse` is unsafe. When a replay guard is present in the policy, this step uses it only for a non-mutating lookup and never stores the current assertion ID.
 2. Verify XMLDSig cryptography with pinned IdP keys in the existing SAML stack.
-3. Re-check application authorization and session policy.
+3. Only after the structural policy report is safe and cryptographic verification passes, reserve the verified assertion ID with `replayGuard.checkAndStore(assertionId)`. Reject the login when that call reports a replay or throws `SAMLCAGE_REPLAY_CACHE_FULL`.
+4. Re-check application authorization and session policy.
 
 ## Install
 
@@ -144,9 +145,22 @@ validateSamlResponse(xml, {
   expectedInResponseTo: 'request-id',
   expectedDestination: 'https://sp.example.test/acs'
 });
+
+// Verify the XMLDSig signature with pinned IdP keys here. Only after that
+// cryptographic verification and the policy report both pass, reserve the
+// verified assertion ID. The exact ID value comes from the verified assertion
+// in the application's SAML stack.
+const replay = replayGuard.checkAndStore(assertionIdFromVerifiedAssertion);
+if (!replay.accepted) throw new Error('assertion replay rejected');
 ```
 
-The replay guard is bounded. Expired entries are removed, and the oldest entries are evicted when the configured capacity is reached.
+Passing `replayGuard` to `validateSamlResponse` or `auditSamlResponse` never writes to the guard. The policy integration calls only `check(id)`, a non-mutating lookup. It reports `SAMLCAGE_REPLAY_DETECTED` for an already reserved ID and `SAMLCAGE_REPLAY_CACHE_FULL` when no unexpired capacity remains. Because the pre-verification audit never calls `checkAndStore`, unsigned, expired, malformed or otherwise rejected responses cannot consume replay capacity. The post-verification `checkAndStore` call is still mandatory. Without it, two copies of the same response can both pass the read-only lookup before either one is reserved.
+
+The replay guard is bounded and fail-closed. Expired entries are removed first when `checkAndStore` reserves an ID. If the cache is full and every remaining entry is still inside its TTL, `checkAndStore` throws a `SamlCageError` with code `SAMLCAGE_REPLAY_CACHE_FULL` and the new assertion ID is not stored. The guard never evicts an unexpired assertion ID, so flood traffic cannot flush a victim ID and reopen its replay window.
+
+`check(id)` and `peek(id)` do not write, reserve or prune. `checkAndStore` is the only method that reserves an ID, and `prune` or `clear` are explicit maintenance operations. A custom replay guard must expose both `check(id)` and `checkAndStore(id)`. Its `check` method must be non-mutating and return boolean `replay` and `capacityFull` fields; its `checkAndStore` method must reserve new IDs with the same fail-closed semantics.
+
+This trades availability for replay safety. When the cache is full, new assertions are rejected until enough entries expire. Do not treat `clear()` or a process restart as a routine recovery path because either one discards replay state. Size `maxEntries` for the largest number of distinct assertion IDs expected inside one TTL window. The guard is process-local; a deployment with several workers or instances needs a shared replay store with the same fail-closed semantics.
 
 ## RelayState validation
 

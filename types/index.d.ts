@@ -112,6 +112,7 @@ export interface SamlCageErrorCodes {
   readonly SUBJECTCONFIRMATION_NOT_YET_VALID: 'SAMLCAGE_SUBJECTCONFIRMATION_NOT_YET_VALID';
   readonly SUBJECTCONFIRMATION_METHOD_UNSUPPORTED: 'SAMLCAGE_SUBJECTCONFIRMATION_METHOD_UNSUPPORTED';
   readonly REPLAY_DETECTED: 'SAMLCAGE_REPLAY_DETECTED';
+  readonly REPLAY_CACHE_FULL: 'SAMLCAGE_REPLAY_CACHE_FULL';
   readonly REPLAY_GUARD_INVALID: 'SAMLCAGE_REPLAY_GUARD_INVALID';
   readonly RELAYSTATE_TOO_LONG: 'SAMLCAGE_RELAYSTATE_TOO_LONG';
   readonly RELAYSTATE_CONTROL: 'SAMLCAGE_RELAYSTATE_CONTROL';
@@ -164,13 +165,28 @@ export interface SamlReplayCheckResult {
   readonly size: number;
 }
 
-export interface SamlReplayPeekResult {
+export interface SamlReplayLookupResult {
   readonly present: boolean;
+  readonly replay: boolean;
   readonly expiresAt: number | null;
   readonly size: number;
+  readonly capacityFull: boolean;
+}
+
+export type SamlReplayPeekResult = SamlReplayLookupResult;
+
+export interface SamlReplayGuardCheckResultLike {
+  readonly replay: boolean;
+  readonly capacityFull: boolean;
+}
+
+export interface SamlReplayGuardLike {
+  check(assertionId: string, nowMs?: number): SamlReplayGuardCheckResultLike;
+  checkAndStore(assertionId: string, nowMs?: number): unknown;
 }
 
 export interface SamlReplayGuard {
+  check(id: string): SamlReplayLookupResult;
   checkAndStore(id: string): SamlReplayCheckResult;
   peek(id: string): SamlReplayPeekResult;
   prune(): number;
@@ -226,7 +242,7 @@ export interface SamlPolicyOptions {
   readonly expectedRecipient?: string | null;
   readonly expectedInResponseTo?: string | null;
   readonly now?: SamlNowInput;
-  readonly replayGuard?: SamlReplayGuard | null;
+  readonly replayGuard?: SamlReplayGuardLike | null;
   readonly reportOnly?: boolean;
   readonly allowedTransforms?: readonly string[] | null;
   readonly allowedCanonicalizationMethods?: readonly string[] | null;
@@ -273,7 +289,7 @@ export interface SamlPolicy {
   readonly expectedRecipient: string | null;
   readonly expectedInResponseTo: string | null;
   readonly now: null;
-  readonly replayGuard: SamlReplayGuard | null;
+  readonly replayGuard: SamlReplayGuardLike | null;
   readonly reportOnly: boolean;
   readonly allowedTransforms: readonly string[] | null;
   readonly allowedCanonicalizationMethods: readonly string[] | null;

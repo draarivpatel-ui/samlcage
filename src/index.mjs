@@ -1929,6 +1929,7 @@ export const SAMLCAGE_ERROR_CODES = Object.freeze({
   SUBJECTCONFIRMATION_NOT_YET_VALID: 'SAMLCAGE_SUBJECTCONFIRMATION_NOT_YET_VALID',
   SUBJECTCONFIRMATION_METHOD_UNSUPPORTED: 'SAMLCAGE_SUBJECTCONFIRMATION_METHOD_UNSUPPORTED',
   REPLAY_DETECTED: 'SAMLCAGE_REPLAY_DETECTED',
+  REPLAY_CACHE_FULL: 'SAMLCAGE_REPLAY_CACHE_FULL',
   REPLAY_GUARD_INVALID: 'SAMLCAGE_REPLAY_GUARD_INVALID',
   RELAYSTATE_TOO_LONG: 'SAMLCAGE_RELAYSTATE_TOO_LONG',
   RELAYSTATE_CONTROL: 'SAMLCAGE_RELAYSTATE_CONTROL',
@@ -2274,8 +2275,11 @@ export function createSamlPolicy(base, overrides) {
   stringArrayPolicyValue(output, 'allowedCanonicalizationMethods');
   stringArrayPolicyValue(output, 'allowedSignatureMethods');
   stringArrayPolicyValue(output, 'allowedDigestMethods');
-  if (output.replayGuard !== null && (typeof output.replayGuard !== 'object' || typeof output.replayGuard.checkAndStore !== 'function')) {
-    invalidOptions('replayGuard must expose checkAndStore', 'replayGuard');
+  if (
+    output.replayGuard !== null &&
+    (typeof output.replayGuard !== 'object' || typeof output.replayGuard.check !== 'function' || typeof output.replayGuard.checkAndStore !== 'function')
+  ) {
+    invalidOptions('replayGuard must expose non-mutating check and atomic checkAndStore methods', 'replayGuard');
   }
   const normalizedNow = normalizeNow(output.now);
   output.nowMs = normalizedNow;
@@ -3658,13 +3662,19 @@ function auditReplay(assertions, policy, sink) {
     if (id === null || id.length === 0) continue;
     let result;
     try {
-      result = policy.replayGuard.checkAndStore(id);
+      result = policy.replayGuard.check(id);
     } catch {
       sink.add(makeFinding(CODE.REPLAY_GUARD_INVALID, SEVERITY.CRITICAL, 'replay guard rejected the assertion ID or failed closed', assertion.path));
       continue;
     }
-    if (!result || typeof result !== 'object' || result.accepted !== true) {
+    if (!result || typeof result !== 'object' || typeof result.replay !== 'boolean' || typeof result.capacityFull !== 'boolean') {
+      sink.add(makeFinding(CODE.REPLAY_GUARD_INVALID, SEVERITY.CRITICAL, 'replay guard returned an invalid non-mutating check result', assertion.path));
+      continue;
+    }
+    if (result.replay) {
       sink.add(makeFinding(CODE.REPLAY_DETECTED, SEVERITY.CRITICAL, 'assertion ID has already been seen by the replay guard', assertion.path));
+    } else if (result.capacityFull) {
+      sink.add(makeFinding(CODE.REPLAY_CACHE_FULL, SEVERITY.CRITICAL, 'replay guard is full of unexpired assertion IDs and failed closed', assertion.path));
     }
   }
 }
@@ -3741,7 +3751,30 @@ export function createReplayGuard(options) {
     }
     return evicted;
   };
+  const unexpiredSizeAt = (now) => {
+    let size = 0;
+    for (const expiresAt of entries.values()) {
+      if (expiresAt > now) size += 1;
+    }
+    return size;
+  };
+  const lookupAt = (id, now) => {
+    const storedExpiresAt = entries.has(id) ? entries.get(id) : null;
+    const present = storedExpiresAt !== null && storedExpiresAt > now;
+    const size = unexpiredSizeAt(now);
+    return Object.freeze({
+      present,
+      replay: present,
+      expiresAt: present ? storedExpiresAt : null,
+      size,
+      capacityFull: size >= maxEntries
+    });
+  };
   const guard = {
+    check(id) {
+      validateId(id);
+      return lookupAt(id, nowMs());
+    },
     checkAndStore(id) {
       validateId(id);
       const now = nowMs();
@@ -3749,11 +3782,11 @@ export function createReplayGuard(options) {
       if (entries.has(id)) {
         return Object.freeze({ accepted: false, replay: true, evicted, expiresAt: entries.get(id), size: entries.size });
       }
-      while (entries.size >= maxEntries) {
-        const oldest = entries.keys().next();
-        if (oldest.done) break;
-        entries.delete(oldest.value);
-        evicted += 1;
+      if (entries.size >= maxEntries) {
+        throw new SamlCageError(
+          CODE.REPLAY_CACHE_FULL,
+          'replay guard capacity is full of unexpired assertion IDs; failing closed instead of evicting replay protection',
+        );
       }
       const expiresAt = now + ttlMs;
       entries.set(id, expiresAt);
@@ -3761,16 +3794,13 @@ export function createReplayGuard(options) {
     },
     peek(id) {
       validateId(id);
-      const now = nowMs();
-      pruneAt(now);
-      if (!entries.has(id)) return Object.freeze({ present: false, expiresAt: null, size: entries.size });
-      return Object.freeze({ present: true, expiresAt: entries.get(id), size: entries.size });
+      return lookupAt(id, nowMs());
     },
     prune() {
       return pruneAt(nowMs());
     },
     size() {
-      return entries.size;
+      return unexpiredSizeAt(nowMs());
     },
     clear() {
       entries.clear();

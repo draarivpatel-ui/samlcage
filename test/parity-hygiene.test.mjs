@@ -47,6 +47,27 @@ test('CJS replay guard parity', () => {
   assert.equal(guard.checkAndStore('a').replay, true);
 });
 
+test('CJS replay guard cache-full parity', () => {
+  const guard = cjs.createReplayGuard({ now: 1000, ttlSeconds: 10, maxEntries: 1 });
+  assert.equal(guard.checkAndStore('a').accepted, true);
+  assert.throws(
+    () => guard.checkAndStore('b'),
+    (error) => error instanceof cjs.SamlCageError && error.code === 'SAMLCAGE_REPLAY_CACHE_FULL',
+  );
+});
+
+test('CJS replay guard non-mutating check parity', () => {
+  const guard = cjs.createReplayGuard({ now: 1000, ttlSeconds: 10, maxEntries: 1 });
+  assert.equal(guard.checkAndStore('a').accepted, true);
+  const result = guard.check('a');
+  assert.equal(result.present, true);
+  assert.equal(result.replay, true);
+  assert.equal(result.capacityFull, true);
+  assert.equal(guard.size(), 1);
+  assert.equal(guard.check('missing').present, false);
+  assert.equal(guard.size(), 1);
+});
+
 test('CJS RelayState parity', () => {
   assert.deepEqual(cjs.auditRelayState('//evil.example.test'), esm.auditRelayState('//evil.example.test'));
 });
